@@ -1,0 +1,8 @@
+{
+  "name": "Alfajar Livraison Niamey",
+  "description": "Application de livraison rapide à Niamey - Client et Livreur",
+  "requestFramePermissions": [
+    "geolocation",
+    "camera"
+  ]
+}
