@@ -1,0 +1,7 @@
+node_modules/
+.env
+.env.local
+backend/uploads/receipts/*
+backend/uploads/drivers/*
+!backend/uploads/receipts/.gitkeep
+!backend/uploads/drivers/.gitkeep
