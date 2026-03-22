@@ -11,7 +11,6 @@ const paymentSchema = new mongoose.Schema({
   driverAmount: { type: Number },
 }, { timestamps: true });
 
-paymentSchema.index({ orderId: 1 });
 paymentSchema.index({ status: 1 });
 
 module.exports = mongoose.model('Payment', paymentSchema);
