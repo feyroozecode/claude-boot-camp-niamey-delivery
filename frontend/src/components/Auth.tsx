@@ -1,64 +1,136 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Phone, Lock, ArrowRight, User as UserIcon, CheckCircle2 } from 'lucide-react';
+import { Phone, Lock, ArrowRight, User as UserIcon, CheckCircle2, Truck } from 'lucide-react';
+import * as api from '../lib/api';
 
 interface AuthProps {
-  onLogin: (user: any) => void;
+  onLogin: (user: api.ApiUser) => void;
 }
 
 export const Auth: React.FC<AuthProps> = ({ onLogin }) => {
-  const [step, setStep] = useState<'phone' | 'otp' | 'profile'>('phone');
+  const [step, setStep] = useState<'phone' | 'otp' | 'profile' | 'driver-docs'>('phone');
   const [phone, setPhone] = useState('');
   const [otp, setOtp] = useState(['', '', '', '']);
   const [name, setName] = useState('');
   const [role, setRole] = useState<'client' | 'livreur'>('client');
-  const [timer, setTimer] = useState(300); // 5 minutes
+  const [district, setDistrict] = useState('');
+  const [vehicleType, setVehicleType] = useState<'moto' | 'velo' | 'voiture'>('moto');
+  const [cniFile, setCniFile] = useState<File | null>(null);
+  const [selfieFile, setSelfieFile] = useState<File | null>(null);
+  const [timer, setTimer] = useState(300);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [districts, setDistricts] = useState<string[]>([]);
 
   useEffect(() => {
-    let interval: any;
+    api.getDistricts().then(r => setDistricts(r.data.map(d => d.name))).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    let interval: ReturnType<typeof setInterval>;
     if (step === 'otp' && timer > 0) {
-      interval = setInterval(() => setTimer((t) => t - 1), 1000);
+      interval = setInterval(() => setTimer(t => t - 1), 1000);
     }
     return () => clearInterval(interval);
   }, [step, timer]);
 
-  const handlePhoneSubmit = (e: React.FormEvent) => {
+  const fullPhone = `+227${phone}`;
+
+  const handlePhoneSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (phone.length >= 8) setStep('otp');
+    setError('');
+    setLoading(true);
+    try {
+      await api.sendOtp(fullPhone);
+      setStep('otp');
+      setTimer(300);
+    } catch (err: any) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleResendOtp = async () => {
+    setError('');
+    setLoading(true);
+    try {
+      await api.sendOtp(fullPhone);
+      setTimer(300);
+      setOtp(['', '', '', '']);
+    } catch (err: any) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handleOtpChange = (index: number, value: string) => {
-    if (value.length > 1) return;
+    if (!/^\d*$/.test(value) || value.length > 1) return;
     const newOtp = [...otp];
     newOtp[index] = value;
     setOtp(newOtp);
-    
     if (value && index < 3) {
-      const nextInput = document.getElementById(`otp-${index + 1}`);
-      nextInput?.focus();
+      document.getElementById(`otp-${index + 1}`)?.focus();
     }
-    
     if (newOtp.every(v => v !== '') && index === 3) {
-      setTimeout(() => setStep('profile'), 500);
+      setTimeout(() => setStep('profile'), 300);
     }
   };
 
-  const handleProfileSubmit = (e: React.FormEvent) => {
+  const handleProfileSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    onLogin({
-      id: Math.random().toString(36).substr(2, 9),
-      phone,
-      name,
-      role,
-      status: role === 'livreur' ? 'pending' : 'active'
-    });
+    setError('');
+    setLoading(true);
+    const code = otp.join('');
+    try {
+      const res = await api.verifyOtp(fullPhone, code, name);
+      api.token.set(res.token);
+
+      if (role === 'livreur') {
+        // Need to register as driver
+        setStep('driver-docs');
+        setLoading(false);
+        return;
+      }
+
+      onLogin(res.user);
+    } catch (err: any) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleDriverDocsSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!cniFile || !selfieFile) {
+      setError('Photos CNI et selfie obligatoires');
+      return;
+    }
+    setError('');
+    setLoading(true);
+    try {
+      const form = new FormData();
+      form.append('name', name);
+      form.append('district', district);
+      form.append('vehicleType', vehicleType);
+      form.append('cni', cniFile);
+      form.append('selfie', selfieFile);
+      const res = await api.registerDriver(form);
+      onLogin(res.user);
+    } catch (err: any) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
     <div className="min-h-screen flex items-center justify-center p-6 bg-surface relative overflow-hidden">
       <div className="grainy-bg" />
-      
-      <motion.div 
+
+      <motion.div
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
         className="w-full max-w-md bg-white p-8 rounded-3xl border-2 border-secondary brutal-shadow relative z-10"
@@ -69,19 +141,25 @@ export const Auth: React.FC<AuthProps> = ({ onLogin }) => {
               {step === 'phone' && <Phone key="phone" className="text-white w-8 h-8" />}
               {step === 'otp' && <Lock key="otp" className="text-white w-8 h-8" />}
               {step === 'profile' && <UserIcon key="profile" className="text-white w-8 h-8" />}
+              {step === 'driver-docs' && <Truck key="driver" className="text-white w-8 h-8" />}
             </AnimatePresence>
           </div>
           <h1 className="text-3xl mb-2">Alfajar Soft</h1>
           <p className="text-secondary/60 font-medium">Livraison Express à Niamey</p>
         </div>
 
+        {error && (
+          <div className="mb-4 p-3 bg-red-50 border-2 border-red-200 rounded-xl text-red-600 text-sm font-bold">
+            {error}
+          </div>
+        )}
+
         <AnimatePresence mode="wait">
+          {/* ── PHONE ── */}
           {step === 'phone' && (
-            <motion.form 
+            <motion.form
               key="phone-form"
-              initial={{ opacity: 0, x: 20 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: -20 }}
+              initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }}
               onSubmit={handlePhoneSubmit}
               className="space-y-4"
             >
@@ -89,28 +167,29 @@ export const Auth: React.FC<AuthProps> = ({ onLogin }) => {
                 <label className="block text-xs font-bold uppercase tracking-widest mb-2 opacity-50">Numéro de téléphone</label>
                 <div className="relative">
                   <span className="absolute left-4 top-1/2 -translate-y-1/2 font-bold text-secondary/40">+227</span>
-                  <input 
-                    type="tel" 
-                    placeholder="XX XX XX XX"
+                  <input
+                    type="tel" placeholder="XX XX XX XX"
                     className="w-full pl-16 pr-4 py-4 bg-surface border-2 border-secondary rounded-xl focus:outline-none focus:border-primary transition-colors font-bold text-lg"
                     value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
+                    onChange={e => setPhone(e.target.value.replace(/\D/g, '').slice(0, 8))}
                     required
                   />
                 </div>
               </div>
-              <button className="w-full py-4 bg-primary text-white rounded-xl font-bold brutal-shadow-hover flex items-center justify-center gap-2 group">
-                Continuer <ArrowRight className="w-5 h-5 group-hover:translate-x-1 transition-transform" />
+              <button
+                disabled={phone.length < 8 || loading}
+                className="w-full py-4 bg-primary text-white rounded-xl font-bold brutal-shadow-hover flex items-center justify-center gap-2 group disabled:opacity-50"
+              >
+                {loading ? 'Envoi...' : 'Continuer'} <ArrowRight className="w-5 h-5 group-hover:translate-x-1 transition-transform" />
               </button>
             </motion.form>
           )}
 
+          {/* ── OTP ── */}
           {step === 'otp' && (
-            <motion.div 
+            <motion.div
               key="otp-form"
-              initial={{ opacity: 0, x: 20 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: -20 }}
+              initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }}
               className="space-y-6"
             >
               <div className="text-center">
@@ -118,12 +197,11 @@ export const Auth: React.FC<AuthProps> = ({ onLogin }) => {
                 <div className="flex justify-center gap-3">
                   {otp.map((digit, i) => (
                     <input
-                      key={i}
-                      id={`otp-${i}`}
-                      type="number"
+                      key={i} id={`otp-${i}`} type="tel" maxLength={1}
                       className="w-14 h-16 text-center text-2xl font-bold bg-surface border-2 border-secondary rounded-xl focus:outline-none focus:border-primary"
                       value={digit}
-                      onChange={(e) => handleOtpChange(i, e.target.value)}
+                      onChange={e => handleOtpChange(i, e.target.value)}
+                      onKeyDown={e => { if (e.key === 'Backspace' && !digit && i > 0) document.getElementById(`otp-${i - 1}`)?.focus(); }}
                     />
                   ))}
                 </div>
@@ -132,61 +210,103 @@ export const Auth: React.FC<AuthProps> = ({ onLogin }) => {
                 <p className="text-xs font-bold opacity-50 uppercase tracking-widest">
                   Expire dans {Math.floor(timer / 60)}:{(timer % 60).toString().padStart(2, '0')}
                 </p>
-                <button 
-                  type="button"
-                  className="mt-4 text-primary font-bold text-sm hover:underline"
-                  onClick={() => setTimer(300)}
+                <button
+                  type="button" disabled={loading}
+                  className="mt-4 text-primary font-bold text-sm hover:underline disabled:opacity-50"
+                  onClick={handleResendOtp}
                 >
-                  Renvoyer le code
+                  {loading ? 'Envoi...' : 'Renvoyer le code'}
                 </button>
               </div>
             </motion.div>
           )}
 
+          {/* ── PROFILE ── */}
           {step === 'profile' && (
-            <motion.form 
+            <motion.form
               key="profile-form"
-              initial={{ opacity: 0, x: 20 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: -20 }}
+              initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }}
               onSubmit={handleProfileSubmit}
               className="space-y-6"
             >
               <div className="space-y-4">
                 <div>
                   <label className="block text-xs font-bold uppercase tracking-widest mb-2 opacity-50">Nom complet</label>
-                  <input 
-                    type="text" 
-                    placeholder="Votre nom"
-                    className="w-full px-4 py-4 bg-surface border-2 border-secondary rounded-xl focus:outline-none focus:border-primary transition-colors font-bold"
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    required
+                  <input
+                    type="text" placeholder="Votre nom"
+                    className="w-full px-4 py-4 bg-surface border-2 border-secondary rounded-xl focus:outline-none focus:border-primary font-bold"
+                    value={name} onChange={e => setName(e.target.value)} required
                   />
                 </div>
                 <div>
                   <label className="block text-xs font-bold uppercase tracking-widest mb-2 opacity-50">Je suis un</label>
                   <div className="grid grid-cols-2 gap-3">
-                    <button
-                      type="button"
-                      onClick={() => setRole('client')}
-                      className={`py-3 rounded-xl border-2 font-bold transition-all ${role === 'client' ? 'bg-secondary text-white border-secondary' : 'bg-white border-secondary/10 hover:border-secondary'}`}
-                    >
-                      Client
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setRole('livreur')}
-                      className={`py-3 rounded-xl border-2 font-bold transition-all ${role === 'livreur' ? 'bg-secondary text-white border-secondary' : 'bg-white border-secondary/10 hover:border-secondary'}`}
-                    >
-                      Livreur
-                    </button>
+                    {(['client', 'livreur'] as const).map(r => (
+                      <button key={r} type="button" onClick={() => setRole(r)}
+                        className={`py-3 rounded-xl border-2 font-bold transition-all ${role === r ? 'bg-secondary text-white border-secondary' : 'bg-white border-secondary/10 hover:border-secondary'}`}
+                      >
+                        {r === 'client' ? 'Client' : 'Livreur'}
+                      </button>
+                    ))}
                   </div>
                 </div>
               </div>
-              <button className="w-full py-4 bg-primary text-white rounded-xl font-bold brutal-shadow-hover flex items-center justify-center gap-2">
-                Commencer l'aventure <CheckCircle2 className="w-5 h-5" />
+              <button
+                disabled={!name || loading}
+                className="w-full py-4 bg-primary text-white rounded-xl font-bold brutal-shadow-hover flex items-center justify-center gap-2 disabled:opacity-50"
+              >
+                {loading ? 'Connexion...' : "Commencer l'aventure"} <CheckCircle2 className="w-5 h-5" />
               </button>
+            </motion.form>
+          )}
+
+          {/* ── DRIVER DOCS ── */}
+          {step === 'driver-docs' && (
+            <motion.form
+              key="driver-docs"
+              initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }}
+              onSubmit={handleDriverDocsSubmit}
+              className="space-y-4"
+            >
+              <p className="text-xs font-bold uppercase tracking-widest opacity-50 mb-2">Informations livreur</p>
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-widest mb-2 opacity-50">Quartier habituel</label>
+                <select className="w-full px-4 py-3 bg-surface border-2 border-secondary rounded-xl font-bold"
+                  value={district} onChange={e => setDistrict(e.target.value)} required>
+                  <option value="">Sélectionner...</option>
+                  {(districts.length ? districts : ['Plateau', 'Terminus', 'Yantala', 'Boukoki', 'Lazaret']).map(d => (
+                    <option key={d} value={d}>{d}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-widest mb-2 opacity-50">Véhicule</label>
+                <div className="grid grid-cols-3 gap-2">
+                  {(['moto', 'velo', 'voiture'] as const).map(v => (
+                    <button key={v} type="button" onClick={() => setVehicleType(v)}
+                      className={`py-3 rounded-xl border-2 font-bold text-sm ${vehicleType === v ? 'bg-secondary text-white' : 'bg-white border-secondary/10'}`}
+                    >{v}</button>
+                  ))}
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-widest mb-2 opacity-50">Photo CNI (recto) *</label>
+                <input type="file" accept="image/jpeg,image/png" required
+                  onChange={e => setCniFile(e.target.files?.[0] || null)}
+                  className="w-full text-sm p-3 bg-surface border-2 border-secondary rounded-xl font-bold" />
+              </div>
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-widest mb-2 opacity-50">Selfie *</label>
+                <input type="file" accept="image/jpeg,image/png" required
+                  onChange={e => setSelfieFile(e.target.files?.[0] || null)}
+                  className="w-full text-sm p-3 bg-surface border-2 border-secondary rounded-xl font-bold" />
+              </div>
+              <button disabled={!district || !cniFile || !selfieFile || loading}
+                className="w-full py-4 bg-primary text-white rounded-xl font-bold brutal-shadow-hover disabled:opacity-50"
+              >
+                {loading ? 'Envoi...' : 'Soumettre mon dossier'}
+              </button>
+              <p className="text-[10px] text-center font-bold opacity-40">Votre compte sera validé manuellement par l'admin.</p>
             </motion.form>
           )}
         </AnimatePresence>
