@@ -1,4 +1,4 @@
-const BASE_URL = (import.meta as any).env?.VITE_API_URL || 'http://localhost:3001/api';
+const BASE_URL = (import.meta as any).env?.VITE_API_URL || '/api';
 
 const TOKEN_KEY = 'alfajar_token';
 
@@ -48,6 +48,12 @@ export const updateFcmToken = (fcmToken: string) =>
   request<{ success: boolean }>('/auth/fcm-token', {
     method: 'PATCH',
     body: JSON.stringify({ fcmToken }),
+  });
+
+export const updateProfile = (name: string) =>
+  request<{ success: boolean; user: ApiUser }>('/auth/profile', {
+    method: 'PATCH',
+    body: JSON.stringify({ name }),
   });
 
 // ── Districts ────────────────────────────────────────────────────────────────

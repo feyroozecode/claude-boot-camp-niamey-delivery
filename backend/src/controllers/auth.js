@@ -170,4 +170,18 @@ const updateFcmToken = async (req, res) => {
   res.json({ success: true });
 };
 
-module.exports = { sendOtpHandler, verifyOtpHandler, registerDriverHandler, updateFcmToken };
+// PATCH /api/auth/profile — set name for new users after OTP verification
+const updateProfile = async (req, res) => {
+  const { name } = req.body;
+  if (!name || !name.trim()) {
+    return res.status(400).json({ success: false, message: 'Nom requis' });
+  }
+  const user = await User.findByIdAndUpdate(
+    req.user._id,
+    { name: name.trim() },
+    { new: true }
+  ).select('id phone name role status district vehicleType rating totalDeliveries isAvailable');
+  res.json({ success: true, user });
+};
+
+module.exports = { sendOtpHandler, verifyOtpHandler, registerDriverHandler, updateFcmToken, updateProfile };

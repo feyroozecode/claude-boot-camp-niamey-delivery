@@ -2,7 +2,7 @@ const router = require('express').Router();
 const { asyncHandler } = require('../middleware/errorHandler');
 const { verifyToken } = require('../middleware/auth');
 const { uploadDriverDocs } = require('../middleware/upload');
-const { sendOtpHandler, verifyOtpHandler, registerDriverHandler, updateFcmToken } = require('../controllers/auth');
+const { sendOtpHandler, verifyOtpHandler, registerDriverHandler, updateFcmToken, updateProfile } = require('../controllers/auth');
 
 /**
  * @swagger
@@ -142,5 +142,6 @@ router.post('/register-driver',
  *         description: Token mis à jour
  */
 router.patch('/fcm-token', verifyToken(), asyncHandler(updateFcmToken));
+router.patch('/profile', verifyToken(), asyncHandler(updateProfile));
 
 module.exports = router;

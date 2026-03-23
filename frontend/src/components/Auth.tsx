@@ -21,6 +21,9 @@ export const Auth: React.FC<AuthProps> = ({ onLogin }) => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [districts, setDistricts] = useState<string[]>([]);
+  // Stored after OTP verification succeeds — used in profile submit
+  const [verifiedToken, setVerifiedToken] = useState('');
+  const [verifiedUser, setVerifiedUser] = useState<api.ApiUser | null>(null);
 
   useEffect(() => {
     api.getDistricts().then(r => setDistricts(r.data.map(d => d.name))).catch(() => {});
@@ -73,8 +76,38 @@ export const Auth: React.FC<AuthProps> = ({ onLogin }) => {
     if (value && index < 3) {
       document.getElementById(`otp-${index + 1}`)?.focus();
     }
+    // Auto-verify when 4 digits are complete
     if (newOtp.every(v => v !== '') && index === 3) {
-      setTimeout(() => setStep('profile'), 300);
+      setTimeout(() => verifyOtpNow(newOtp.join('')), 300);
+    }
+  };
+
+  // Verifies OTP with the backend. On success:
+  // - existing user → login directly
+  // - new user → go to profile step
+  const verifyOtpNow = async (code: string) => {
+    setError('');
+    setLoading(true);
+    try {
+      const res = await api.verifyOtp(fullPhone, code);
+      setVerifiedToken(res.token);
+      setVerifiedUser(res.user);
+
+      if (res.user.isNewUser) {
+        // New user: collect name + role before finalising
+        setStep('profile');
+      } else {
+        // Returning user: login immediately
+        api.token.set(res.token);
+        onLogin(res.user);
+      }
+    } catch (err: any) {
+      setError(err.message);
+      // Clear digits so user can re-enter
+      setOtp(['', '', '', '']);
+      document.getElementById('otp-0')?.focus();
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -82,18 +115,16 @@ export const Auth: React.FC<AuthProps> = ({ onLogin }) => {
     e.preventDefault();
     setError('');
     setLoading(true);
-    const code = otp.join('');
     try {
-      const res = await api.verifyOtp(fullPhone, code, name);
-      api.token.set(res.token);
+      api.token.set(verifiedToken);
 
       if (role === 'livreur') {
-        // Need to register as driver
         setStep('driver-docs');
         setLoading(false);
         return;
       }
 
+      const res = await api.updateProfile(name);
       onLogin(res.user);
     } catch (err: any) {
       setError(err.message);
